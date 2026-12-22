@@ -1,0 +1,17 @@
+{
+  "name": "Drop · 기기 간 파일 이동",
+  "short_name": "Drop",
+  "description": "Mac · Galaxy S25 간 서버 저장 없는 실시간 P2P 파일·텍스트 전송",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0A0F1A",
+  "theme_color": "#0A0F1A",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
