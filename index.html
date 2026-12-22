@@ -17,12 +17,12 @@
         <img src="./icon.svg" alt="" class="brand-icon" />
         <div>
           <h1>Drop</h1>
-          <p class="subtitle">Mac ↔ Galaxy 실시간 P2P 파일 이동</p>
+          <p class="subtitle">Mac ↔ Galaxy 암호화 실시간 파일 이동</p>
         </div>
       </div>
       <div id="statusPill" class="status-pill status-connecting">
         <span class="dot"></span>
-        <span id="statusText">준비 중...</span>
+        <span id="statusText">서버 연결 중...</span>
       </div>
     </header>
 
@@ -68,7 +68,8 @@
             <button id="joinBtn" class="primary-btn" type="submit">연결</button>
           </form>
           <div id="pairingNote" class="pairing-note">
-            파일은 서버에 저장되지 않고 브라우저 간 WebRTC 암호화 채널로 직접 전송됩니다.
+            학교·공용 Wi-Fi(방화벽/AP 격리)에서도 자동 우회 연결됩니다.<br />
+            모든 파일과 텍스트는 브라우저 내에서 <strong>AES-256-GCM 종단간 암호화</strong> 후 전송됩니다.
           </div>
         </div>
       </div>
@@ -79,8 +80,11 @@
       <div class="connected-info">
         <span class="connected-dot"></span>
         <div>
-          <strong id="connectedLabel">상대 기기와 연결됨</strong>
-          <p id="connectedMeta" class="connected-meta">P2P 암호화 채널 활성 · 양방향 전송 가능</p>
+          <div class="connected-title-row">
+            <strong id="connectedLabel">상대 기기와 연결됨</strong>
+            <span id="transportBadge" class="transport-badge">암호화 릴레이</span>
+          </div>
+          <p id="connectedMeta" class="connected-meta">AES-256-GCM 종단간 암호화 활성 · 양방향 전송 가능</p>
         </div>
       </div>
       <button id="disconnectBtn" class="danger-ghost-btn" type="button">연결 해제</button>
@@ -97,10 +101,9 @@
         <input id="fileInput" type="file" multiple hidden />
         <div class="drop-icon">↑</div>
         <div class="drop-title">여기를 탭해 파일 선택 · 드래그 앤 드롭</div>
-        <div class="drop-sub">APK, PDF, 사진, 동영상 모두 지원 · 연결 전에 미리 올려두면 연결 즉시 전송됩니다 · Ctrl/Cmd+V 붙여넣기 가능</div>
+        <div class="drop-sub">APK, PDF, 사진, 동영상 모두 지원 · 연결 전에 미리 올려두면 연결 즉시 전송 · Ctrl/Cmd+V 붙여넣기 가능</div>
       </div>
 
-      <!-- Active / Recent Transfer Queue -->
       <div id="transferList" class="transfer-list"></div>
     </section>
 
@@ -122,22 +125,17 @@
       <div id="textFeed" class="text-feed"></div>
     </section>
 
-    <!-- Footer / Tips -->
     <footer class="footer">
       <p>
-        <strong>전송 팁:</strong> 대용량 파일은 두 기기가 같은 Wi-Fi에 있을 때 가장 빠릅니다.
-        모바일에서 자동 저장이 안 될 경우 받은 파일 옆 <strong>저장</strong> 버튼을 눌러주세요.
+        <strong>Wi-Fi · 5G 모두 지원:</strong> 방화벽/공용 Wi-Fi에서는 암호화 WSS 릴레이로 즉시 전송되고,
+        직접 P2P가 가능한 환경에서는 자동으로 초고속 직통 채널로 승격됩니다.
       </p>
     </footer>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- Local zero-tracking QR generator -->
   <script src="./qr.js"></script>
-  <!-- PeerJS WebRTC signaling client with fallback -->
-  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
-          onerror="var s=document.createElement('script');s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(s);"></script>
   <script src="./app.js"></script>
 </body>
 </html>
