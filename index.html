@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A0F1A" />
+  <title>Drop · 기기 간 파일 이동</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon.svg" alt="" class="brand-icon" />
+        <div>
+          <h1>Drop</h1>
+          <p class="subtitle">Mac ↔ Galaxy 실시간 P2P 파일 이동</p>
+        </div>
+      </div>
+      <div id="statusPill" class="status-pill status-connecting">
+        <span class="dot"></span>
+        <span id="statusText">준비 중...</span>
+      </div>
+    </header>
+
+    <!-- Pairing Section -->
+    <section id="pairingCard" class="card pairing-card">
+      <div class="pairing-grid">
+        <!-- Host: My Room Code & QR -->
+        <div class="pairing-pane">
+          <div class="pane-head">
+            <span class="badge">내 연결 코드</span>
+            <button id="regenBtn" class="ghost-btn" type="button" title="새 코드 발급">새 코드</button>
+          </div>
+          <div class="pin-row">
+            <div id="myPinDisplay" class="pin-code">----</div>
+            <button id="copyLinkBtn" class="icon-pill-btn" type="button">링크 복사</button>
+          </div>
+          <div class="qr-box">
+            <div id="qrContainer" class="qr-svg" aria-label="연결 QR 코드"></div>
+            <p class="qr-hint">갤럭시 카메라로 QR 스캔 시 자동 연결</p>
+          </div>
+        </div>
+
+        <div class="divider-or"><span>또는</span></div>
+
+        <!-- Join: Enter other device's PIN -->
+        <div class="pairing-pane join-pane">
+          <div class="pane-head">
+            <span class="badge badge-alt">다른 기기에 연결</span>
+          </div>
+          <p class="join-desc">상대 화면에 표시된 4자리 숫자를 입력하세요.</p>
+          <form id="joinForm" class="join-form">
+            <input
+              id="joinPinInput"
+              class="pin-input"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="4"
+              placeholder="4자리 숫자"
+              autocomplete="off"
+              aria-label="상대 기기 4자리 코드"
+            />
+            <button id="joinBtn" class="primary-btn" type="submit">연결</button>
+          </form>
+          <div id="pairingNote" class="pairing-note">
+            파일은 서버에 저장되지 않고 브라우저 간 WebRTC 암호화 채널로 직접 전송됩니다.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Connected Banner -->
+    <section id="connectedBar" class="card connected-bar hidden">
+      <div class="connected-info">
+        <span class="connected-dot"></span>
+        <div>
+          <strong id="connectedLabel">상대 기기와 연결됨</strong>
+          <p id="connectedMeta" class="connected-meta">P2P 암호화 채널 활성 · 양방향 전송 가능</p>
+        </div>
+      </div>
+      <button id="disconnectBtn" class="danger-ghost-btn" type="button">연결 해제</button>
+    </section>
+
+    <!-- File Transfer Card -->
+    <section class="card transfer-card">
+      <div class="section-head">
+        <h2>파일 보내기</h2>
+        <span id="queueCountBadge" class="mini-badge hidden">대기 0</span>
+      </div>
+
+      <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="파일 선택 또는 드래그">
+        <input id="fileInput" type="file" multiple hidden />
+        <div class="drop-icon">↑</div>
+        <div class="drop-title">여기를 탭해 파일 선택 · 드래그 앤 드롭</div>
+        <div class="drop-sub">APK, PDF, 사진, 동영상 모두 지원 · 연결 전에 미리 올려두면 연결 즉시 전송됩니다 · Ctrl/Cmd+V 붙여넣기 가능</div>
+      </div>
+
+      <!-- Active / Recent Transfer Queue -->
+      <div id="transferList" class="transfer-list"></div>
+    </section>
+
+    <!-- Text / Clipboard Share Card -->
+    <section class="card text-card">
+      <div class="section-head">
+        <h2>텍스트 · 링크 공유</h2>
+        <span class="hint-inline">URL · 메모 · 잔고 텍스트</span>
+      </div>
+      <form id="textForm" class="text-form">
+        <textarea
+          id="textInput"
+          class="text-input"
+          rows="2"
+          placeholder="상대 기기로 바로 보낼 텍스트나 링크 입력..."
+        ></textarea>
+        <button id="sendTextBtn" class="primary-btn send-text-btn" type="submit">전송</button>
+      </form>
+      <div id="textFeed" class="text-feed"></div>
+    </section>
+
+    <!-- Footer / Tips -->
+    <footer class="footer">
+      <p>
+        <strong>전송 팁:</strong> 대용량 파일은 두 기기가 같은 Wi-Fi에 있을 때 가장 빠릅니다.
+        모바일에서 자동 저장이 안 될 경우 받은 파일 옆 <strong>저장</strong> 버튼을 눌러주세요.
+      </p>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Local zero-tracking QR generator -->
+  <script src="./qr.js"></script>
+  <!-- PeerJS WebRTC signaling client with fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
+          onerror="var s=document.createElement('script');s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(s);"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
