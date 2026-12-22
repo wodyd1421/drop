@@ -326,6 +326,27 @@ html, body {
   margin-top: 2px;
 }
 
+.connected-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.transport-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.transport-badge.p2p {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
 /* Buttons */
 button {
   font: inherit;
