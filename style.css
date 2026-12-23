@@ -65,6 +65,19 @@ html, body {
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.15;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ver-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  letter-spacing: 0.02em;
 }
 
 .subtitle {
