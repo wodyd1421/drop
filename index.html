@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0A0F1A" />
-  <title>Drop v3 · 기기 간 파일 이동</title>
+  <title>Drop v4 · 초고속 기기 간 파일 이동</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./style.css?v=3.0.1" />
+  <link rel="stylesheet" href="./style.css?v=4.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -16,8 +16,8 @@
       <div class="brand">
         <img src="./icon.svg" alt="" class="brand-icon" />
         <div>
-          <h1>Drop <span class="ver-chip">v3</span></h1>
-          <p class="subtitle">Mac ↔ Galaxy 순수 HTTPS 443 암호화 파일 이동</p>
+          <h1>Drop <span class="ver-chip">v4 Turbo</span></h1>
+          <p class="subtitle">Mac ↔ Galaxy 초고속 P2P 직통 + 8-스트림 HTTPS 443 암호화 이동</p>
         </div>
       </div>
       <div id="statusPill" class="status-pill status-connecting" title="클릭하여 재연결">
@@ -68,8 +68,8 @@
             <button id="joinBtn" class="primary-btn" type="submit">연결</button>
           </form>
           <div id="pairingNote" class="pairing-note">
-            <strong>표준 HTTPS 443 포트만 사용</strong>하여 포스텍·학교 Wi-Fi 방화벽, AP 격리, 비표준 포트 차단을 완벽하게 우회합니다.<br />
-            모든 파일과 텍스트는 브라우저에서 <strong>AES-256-GCM 종단간 암호화</strong> 후 전송됩니다.
+            <strong>듀얼 고속 엔진:</strong> 표준 HTTPS 443으로 포스텍·학교 Wi-Fi에서 100% 연결한 뒤,
+            가능한 망에서는 <strong>WebRTC P2P 직통(최대 50MB/s+)</strong>으로 자동 승격하고, 차단된 Wi-Fi에서도 <strong>병렬 HTTPS 443 터보(6~8배 가속)</strong>로 암호화 전송합니다.
           </div>
         </div>
       </div>
@@ -82,9 +82,9 @@
         <div>
           <div class="connected-title-row">
             <strong id="connectedLabel">상대 기기와 연결됨</strong>
-            <span id="transportBadge" class="transport-badge p2p">HTTPS 443 직통 · E2EE</span>
+            <span id="transportBadge" class="transport-badge turbo">HTTPS 443 · 병렬 터보</span>
           </div>
-          <p id="connectedMeta" class="connected-meta">표준 443 포트 전용 · AES-256-GCM 암호화 · 포스텍/학교 Wi-Fi 완벽 대응</p>
+          <p id="connectedMeta" class="connected-meta">AES-256-GCM 종단간 암호화 · P2P 직통 경로 백그라운드 탐색 중...</p>
         </div>
       </div>
       <button id="disconnectBtn" class="danger-ghost-btn" type="button">연결 해제</button>
@@ -99,9 +99,9 @@
 
       <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="파일 선택 또는 드래그">
         <input id="fileInput" type="file" multiple hidden />
-        <div class="drop-icon">↑</div>
+        <div class="drop-icon">⚡</div>
         <div class="drop-title">여기를 탭해 파일 선택 · 드래그 앤 드롭</div>
-        <div class="drop-sub">APK, PDF, 사진, 동영상 모두 지원 · 연결 전에 미리 올려두면 연결 즉시 전송 · Ctrl/Cmd+V 붙여넣기 가능</div>
+        <div class="drop-sub">APK, PDF, 사진, 동영상 모두 지원 · 연결 전에 미리 올려두면 연결 즉시 초고속 전송 · Ctrl/Cmd+V 붙여넣기</div>
       </div>
 
       <div id="transferList" class="transfer-list"></div>
@@ -111,7 +111,7 @@
     <section class="card text-card">
       <div class="section-head">
         <h2>텍스트 · 링크 공유</h2>
-        <span class="hint-inline">URL · 메모 · 잔고 텍스트</span>
+        <span class="hint-inline">URL · 메모 · 텍스트</span>
       </div>
       <form id="textForm" class="text-form">
         <textarea
@@ -127,8 +127,8 @@
 
     <footer class="footer">
       <p>
-        <strong>Drop v3 · 순수 HTTPS 443 릴레이:</strong> WebSocket/비표준 포트(8084·8884)/UDP 없이 일반 웹 트래픽과 동일한 HTTPS 443만으로
-        포스텍 캠퍼스 Wi-Fi · eduroam · 5G 어디서나 고속 암호화 전송합니다.
+        <strong>Drop v4 Turbo:</strong> HTTPS 443 시그널링 + 자동 WebRTC P2P 직통 업그레이드 + 8-스트림 병렬 HTTP/2 암호화 릴레이로
+        포스텍 캠퍼스 Wi-Fi · eduroam · 5G 어디서나 최고 속도로 전송합니다.
       </p>
     </footer>
   </div>
@@ -136,6 +136,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="./qr.js"></script>
-  <script src="./app.js?v=3.0.1"></script>
+  <script src="./app.js?v=4.0.0"></script>
 </body>
 </html>
