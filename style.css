@@ -356,8 +356,13 @@ html, body {
 }
 
 .transport-badge.p2p {
-  background: rgba(16, 185, 129, 0.2);
+  background: rgba(16, 185, 129, 0.22);
   color: #6ee7b7;
+}
+
+.transport-badge.turbo {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
 }
 
 /* Buttons */
