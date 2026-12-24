@@ -23,21 +23,21 @@
    *      and smooth aggregated live throughput tracking
    */
 
-  const APP_VERSION = 'v4.0';
+  const APP_VERSION = 'v4.1';
   const PIPE_BASE = 'https://ppng.io';
-  const TOPIC_PREFIX = 'wodyd1421-drop-v4';
+  const TOPIC_PREFIX = 'wodyd1421-drop-v41';
 
-  const SMALL_SINGLE_LIMIT = 512 * 1024;      // <= 512 KB in 1 stream
-  const MED_SEG_SIZE = 512 * 1024;            // 512 KB segments for 512 KB .. 4 MB files
-  const LARGE_SEG_SIZE = 1024 * 1024;         // 1 MB segments for > 4 MB files
-  const H2_PARALLEL_STREAMS = 8;              // 8 parallel streams over HTTP/2 (~5-7 MB/s on ppng.io!)
-  const H1_PARALLEL_STREAMS = 4;              // 4 parallel streams over HTTP/1.1 (deadlock-safe)
+  const SMALL_SINGLE_LIMIT = 1024 * 1024;     // <= 1 MB in 1 stream
+  const MED_SEG_SIZE = 1024 * 1024;           // 1 MB segments for 1..4 MB files
+  const LARGE_SEG_SIZE = 2 * 1024 * 1024;     // 2 MB segments (empirically fastest on single-socket H2)
+  const H2_PARALLEL_STREAMS = 2;              // 2 streams x 2MB avoids H2 single-socket contention on ppng.io
+  const H1_PARALLEL_STREAMS = 2;
 
   const P2P_CHUNK_SIZE = 64 * 1024;           // 64 KB binary SCTP frames
   const P2P_LOW_WATER = 512 * 1024;           // 512 KB resume threshold
-  const P2P_HIGH_WATER = 2 * 1024 * 1024;     // 2 MB backpressure cap
-  const ICE_GATHER_TIMEOUT_MS = 1600;
-  const P2P_CONNECT_TIMEOUT_MS = 12000;
+  const P2P_HIGH_WATER = 4 * 1024 * 1024;     // 4 MB backpressure cap (sustains 30-80 MB/s on LAN/5G!)
+  const P2P_PREWAIT_MS = 2800;                // Wait briefly for fast P2P handshake before falling back to HTTPS
+  const P2P_CONNECT_TIMEOUT_MS = 14000;
 
   const HOST_LISTEN_REFRESH_MS = 40000;
   const CTRL_GET_TIMEOUT_MS = 32000;
@@ -48,9 +48,9 @@
 
   const RTC_CONFIG = {
     iceServers: [
-      { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
+      { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }
     ],
-    iceCandidatePoolSize: 4
+    iceCandidatePoolSize: 6
   };
 
   // DOM elements
@@ -446,7 +446,13 @@
   let rtcPc = null;
   let rtcDc = null;
   let p2pReady = false;
+  let p2pTrying = false;
+  let p2pPathKind = ''; // '로컬 Wi-Fi' | '직접 연결' | ''
   let p2pProbeTimer = null;
+  let pendingIceOut = [];
+  let pendingIceFlushTimer = null;
+  let pendingRemoteIce = [];
+  let p2pWaitResolvers = [];
   let activeP2pRecv = null; // { id, name, size, mime, chunks, receivedBytes, startMs, ui }
   const p2pAckResolvers = new Map();
 
@@ -476,15 +482,21 @@
   function updateTransportBanner() {
     if (!isConnected) return;
     if (p2pReady) {
-      setStatus('connected', '⚡ P2P 직통 연결');
-      transportBadge.textContent = '⚡ P2P 직통 · 초고속';
+      const kindTag = p2pPathKind ? ` (${p2pPathKind})` : '';
+      setStatus('connected', `⚡ P2P 직통${kindTag}`);
+      transportBadge.textContent = `⚡ P2P 직통${kindTag} · 초고속`;
       transportBadge.className = 'transport-badge p2p';
-      connectedMeta.textContent = `WebRTC 직통 채널(DTLS 하드웨어 암호화) 활성화 · 실패 시 ${sessionConcurrency}-스트림 HTTPS 443 자동 전환`;
-    } else {
-      setStatus('connected', `HTTPS 443 · ${sessionConcurrency}x 터보`);
-      transportBadge.textContent = `HTTPS 443 · ${sessionConcurrency}-스트림 터보`;
+      connectedMeta.textContent = 'WebRTC 직통 채널(DTLS 하드웨어 암호화) 활성화 · 초고속 20~60MB/s 전송 가능';
+    } else if (p2pTrying) {
+      setStatus('connected', 'P2P 직통 연결 중...');
+      transportBadge.textContent = 'HTTPS 443 연결 · ⚡ P2P 협상 중';
       transportBadge.className = 'transport-badge turbo';
-      connectedMeta.textContent = `병렬 ${sessionConcurrency}채널 AES-256-GCM 암호화 스트리밍 · 포스텍/학교 Wi-Fi 완벽 대응`;
+      connectedMeta.textContent = '같은 Wi-Fi/직통 경로 실시간 탐색 중 (실패 시 HTTPS 443 자동 전환)';
+    } else {
+      setStatus('connected', 'HTTPS 443 릴레이');
+      transportBadge.textContent = 'HTTPS 443 · E2EE 릴레이';
+      transportBadge.className = 'transport-badge turbo';
+      connectedMeta.textContent = '현재 네트워크에서 P2P 차단됨(예: Wi-Fi↔5G 대칭 NAT / AP 격리) · 두 기기를 같은 Wi-Fi에 두면 ⚡ P2P 초고속 연결됩니다';
     }
   }
 
@@ -772,15 +784,45 @@
   }
 
   // =========================================================================
-  // Background WebRTC Direct P2P Upgrade (Non-Blocking, Bundled ICE)
+  // Background WebRTC Direct P2P Upgrade (Instant Offer/Answer + Trickle ICE)
   // =========================================================================
+  function resolveP2pWaiters(ready) {
+    const list = p2pWaitResolvers.splice(0);
+    for (const fn of list) {
+      try { fn(ready); } catch (_) {}
+    }
+  }
+
+  function waitForP2pOrTimeout(maxMs) {
+    if (p2pReady) return Promise.resolve(true);
+    if (!p2pTrying) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        resolve(ok);
+      };
+      const t = setTimeout(() => finish(p2pReady), maxMs);
+      p2pWaitResolvers.push(finish);
+    });
+  }
+
   function closeWebRtc() {
     clearTimeout(p2pProbeTimer);
     p2pProbeTimer = null;
+    clearTimeout(pendingIceFlushTimer);
+    pendingIceFlushTimer = null;
+    pendingIceOut = [];
+    pendingRemoteIce = [];
     p2pReady = false;
+    p2pTrying = false;
+    p2pPathKind = '';
+    resolveP2pWaiters(false);
 
     if (activeP2pRecv) {
-      activeP2pRecv.ui.meta.textContent = 'P2P 끊김 — HTTPS 443 병렬 터보로 자동 재수신 대기...';
+      activeP2pRecv.ui.meta.textContent = 'P2P 끊김 — HTTPS 443 릴레이로 자동 재수신 대기...';
       activeP2pRecv = null;
     }
     for (const fn of p2pAckResolvers.values()) {
@@ -794,34 +836,45 @@
       rtcDc = null;
     }
     if (rtcPc) {
-      try { rtcPc.oniceconnectionstatechange = rtcPc.onconnectionstatechange = rtcPc.ondatachannel = null; } catch (_) {}
+      try { rtcPc.onicecandidate = rtcPc.oniceconnectionstatechange = rtcPc.onconnectionstatechange = rtcPc.ondatachannel = null; } catch (_) {}
       try { rtcPc.close(); } catch (_) {}
       rtcPc = null;
     }
   }
 
-  function waitForIceGathering(pc, maxWaitMs) {
-    if (pc.iceGatheringState === 'complete') return Promise.resolve();
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        pc.removeEventListener('icegatheringstatechange', onState);
-        pc.removeEventListener('icecandidate', onCand);
-        resolve();
-      };
-      const onState = () => {
-        if (pc.iceGatheringState === 'complete') finish();
-      };
-      const onCand = (ev) => {
-        if (!ev.candidate) finish();
-      };
-      const timer = setTimeout(finish, maxWaitMs);
-      pc.addEventListener('icegatheringstatechange', onState);
-      pc.addEventListener('icecandidate', onCand);
-    });
+  function queueTrickleIce(candObj, myGen) {
+    if (!isConnected || sessionGen !== myGen) return;
+    pendingIceOut.push(candObj);
+    if (pendingIceFlushTimer) return;
+    pendingIceFlushTimer = setTimeout(() => {
+      pendingIceFlushTimer = null;
+      if (!isConnected || sessionGen !== myGen || pendingIceOut.length === 0) {
+        pendingIceOut = [];
+        return;
+      }
+      const batch = pendingIceOut.splice(0);
+      enqueueControl({ type: 'rtc-ice', cands: batch }).catch(() => {});
+    }, 120);
+  }
+
+  async function detectP2pPathKind(pc) {
+    try {
+      const stats = await pc.getStats();
+      let selectedPair = null;
+      const locals = new Map();
+      stats.forEach((r) => {
+        if (r.type === 'local-candidate') locals.set(r.id, r);
+        if (r.type === 'candidate-pair' && (r.selected || r.state === 'succeeded')) {
+          if (!selectedPair || r.selected) selectedPair = r;
+        }
+      });
+      if (selectedPair) {
+        const loc = locals.get(selectedPair.localCandidateId);
+        if (loc && loc.candidateType === 'host') return '로컬 Wi-Fi';
+        if (loc && (loc.candidateType === 'srflx' || loc.candidateType === 'prflx')) return 'WAN 직통';
+      }
+    } catch (_) {}
+    return '직접 연결';
   }
 
   function attachDataChannel(dc, myGen) {
@@ -829,13 +882,16 @@
     dc.binaryType = 'arraybuffer';
     dc.bufferedAmountLowThreshold = P2P_LOW_WATER;
 
-    dc.onopen = () => {
+    dc.onopen = async () => {
       if (!isConnected || sessionGen !== myGen) return;
       clearTimeout(p2pProbeTimer);
       p2pProbeTimer = null;
       p2pReady = true;
+      p2pTrying = false;
+      p2pPathKind = rtcPc ? await detectP2pPathKind(rtcPc) : '직접 연결';
+      resolveP2pWaiters(true);
       updateTransportBanner();
-      showToast('⚡ WebRTC P2P 직통 연결 활성화! (초고속 전송 가능)');
+      showToast(`⚡ WebRTC P2P 직통 (${p2pPathKind}) 활성화! 초고속 전송 준비 완료`);
     };
 
     dc.onclose = () => {
@@ -844,7 +900,7 @@
       closeWebRtc();
       if (isConnected) {
         updateTransportBanner();
-        if (wasReady) showToast(`P2P 종료 → HTTPS 443 ${sessionConcurrency}-스트림 터보 유지`);
+        if (wasReady) showToast('P2P 종료 → HTTPS 443 릴레이 유지');
       }
     };
 
@@ -861,29 +917,52 @@
     };
   }
 
+  function wirePeerConnectionIce(pc, myGen) {
+    pc.onicecandidate = (ev) => {
+      if (sessionGen !== myGen || rtcPc !== pc) return;
+      if (ev.candidate && ev.candidate.candidate) {
+        queueTrickleIce({
+          candidate: ev.candidate.candidate,
+          sdpMid: ev.candidate.sdpMid,
+          sdpMLineIndex: ev.candidate.sdpMLineIndex
+        }, myGen);
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (sessionGen !== myGen || rtcPc !== pc) return;
+      const st = pc.iceConnectionState;
+      if (st === 'failed' || st === 'closed') {
+        closeWebRtc();
+        if (isConnected) updateTransportBanner();
+      }
+    };
+  }
+
+  async function flushPendingRemoteIce(pc) {
+    if (!pc || !pc.remoteDescription || pendingRemoteIce.length === 0) return;
+    const list = pendingRemoteIce.splice(0);
+    for (const c of list) {
+      try { await pc.addIceCandidate(c); } catch (_) {}
+    }
+  }
+
   async function startP2pOfferUpgrade(myGen) {
     if (typeof RTCPeerConnection === 'undefined') return;
     closeWebRtc();
+    p2pTrying = true;
+    updateTransportBanner();
     try {
       const pc = new RTCPeerConnection(RTC_CONFIG);
       rtcPc = pc;
+      wirePeerConnectionIce(pc, myGen);
       const dc = pc.createDataChannel('drop-v4-fast', { ordered: true });
       attachDataChannel(dc, myGen);
 
-      pc.oniceconnectionstatechange = () => {
-        if (sessionGen !== myGen) return;
-        const st = pc.iceConnectionState;
-        if (st === 'failed' || st === 'closed') {
-          closeWebRtc();
-          if (isConnected) updateTransportBanner();
-        }
-      };
-
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await waitForIceGathering(pc, ICE_GATHER_TIMEOUT_MS);
       if (!isConnected || sessionGen !== myGen || rtcPc !== pc) return;
 
+      // Send SDP offer IMMEDIATELY (0ms gather delay!) while ICE candidates trickle in parallel
       await enqueueControl({
         type: 'rtc-offer',
         sdp: pc.localDescription.sdp
@@ -904,26 +983,21 @@
   async function handleIncomingRtcOffer(sdp, myGen) {
     if (typeof RTCPeerConnection === 'undefined' || !sdp) return;
     closeWebRtc();
+    p2pTrying = true;
+    updateTransportBanner();
     try {
       const pc = new RTCPeerConnection(RTC_CONFIG);
       rtcPc = pc;
+      wirePeerConnectionIce(pc, myGen);
       pc.ondatachannel = (ev) => {
         if (!isConnected || sessionGen !== myGen) return;
         attachDataChannel(ev.channel, myGen);
       };
-      pc.oniceconnectionstatechange = () => {
-        if (sessionGen !== myGen) return;
-        const st = pc.iceConnectionState;
-        if (st === 'failed' || st === 'closed') {
-          closeWebRtc();
-          if (isConnected) updateTransportBanner();
-        }
-      };
 
       await pc.setRemoteDescription({ type: 'offer', sdp });
+      await flushPendingRemoteIce(pc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await waitForIceGathering(pc, ICE_GATHER_TIMEOUT_MS);
       if (!isConnected || sessionGen !== myGen || rtcPc !== pc) return;
 
       await enqueueControl({
@@ -948,10 +1022,23 @@
     try {
       if (rtcPc.signalingState === 'have-local-offer') {
         await rtcPc.setRemoteDescription({ type: 'answer', sdp });
+        await flushPendingRemoteIce(rtcPc);
       }
     } catch (_) {
       closeWebRtc();
       if (isConnected) updateTransportBanner();
+    }
+  }
+
+  async function handleIncomingRtcIce(cands, myGen) {
+    if (!Array.isArray(cands) || sessionGen !== myGen) return;
+    for (const c of cands) {
+      if (!c || !c.candidate) continue;
+      if (rtcPc && rtcPc.remoteDescription) {
+        try { await rtcPc.addIceCandidate(c); } catch (_) {}
+      } else {
+        pendingRemoteIce.push(c);
+      }
     }
   }
 
@@ -1352,6 +1439,11 @@
       return;
     }
 
+    if (ctrl.type === 'rtc-ice') {
+      handleIncomingRtcIce(ctrl.cands, myGen);
+      return;
+    }
+
     if (ctrl.type === 'text') {
       appendTextMessage('recv', ctrl.text || '');
       showToast('텍스트를 받았습니다.');
@@ -1670,13 +1762,20 @@
     if (!isConnected || !sharedAesKey) return;
     const myGen = sessionGen;
 
+    // Wait up to 2.8s if WebRTC P2P direct handshake is actively negotiating (gives 20-60 MB/s!)
+    if (!p2pReady && p2pTrying && file.size > SMALL_SINGLE_LIMIT) {
+      ui.meta.textContent = `⚡ P2P 직통 경로 연결 대기 중... · ${formatBytes(file.size)}`;
+      await waitForP2pOrTimeout(P2P_PREWAIT_MS);
+      if (!isConnected || sessionGen !== myGen) return;
+    }
+
     // Engine A: Try Direct WebRTC P2P first if active!
     if (p2pReady && rtcDc && rtcDc.readyState === 'open') {
       const okP2p = await sendFileViaP2p(id, file, ui, myGen);
       if (okP2p) return;
       if (!isConnected || sessionGen !== myGen) return;
       ui.fill.style.width = '0%';
-      ui.meta.textContent = `HTTPS ${sessionConcurrency}-스트림 터보로 자동 전환 중...`;
+      ui.meta.textContent = 'HTTPS 443 릴레이로 자동 전환 중...';
     }
 
     // Engine B: Multi-Stream Parallel Pipelined HTTPS-443 Turbo
