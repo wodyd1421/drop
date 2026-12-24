@@ -360,6 +360,11 @@ html, body {
   color: #6ee7b7;
 }
 
+.transport-badge.edge-ws {
+  background: rgba(139, 92, 246, 0.24);
+  color: #c4b5fd;
+}
+
 .transport-badge.turbo {
   background: rgba(56, 189, 248, 0.2);
   color: #7dd3fc;
